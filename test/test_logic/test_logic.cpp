@@ -83,8 +83,20 @@ void test_long_across_millis_overflow() {
   TEST_ASSERT_EQUAL(BTN_LONG, f.last);
 }
 
+// Таймаут добавления не срабатывает, пока кнопка нажата или ещё отпускается
+void test_add_timeout_waits_for_button() {
+  ButtonState b = {};
+  TEST_ASSERT_FALSE(addTimedOut(b, 9999, 0, 10000));
+  TEST_ASSERT_TRUE(addTimedOut(b, 10000, 0, 10000));
+  feed(b, true, 9900, 10100);
+  TEST_ASSERT_FALSE(addTimedOut(b, 10100, 0, 10000));
+  feed(b, false, 10100, 10110);
+  TEST_ASSERT_FALSE(addTimedOut(b, 10110, 0, 10000));
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_add_timeout_waits_for_button);
   RUN_TEST(test_pot_step_extremes);
   RUN_TEST(test_pot_step_hysteresis);
   RUN_TEST(test_capped_add);

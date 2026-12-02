@@ -229,7 +229,7 @@ void loop() {
     stopCharging(true);
   }
 
-  if (state == ADDING && millis() - potMovedMs >= ADD_TIMEOUT_MS) {
+  if (state == ADDING && addTimedOut(button, millis(), potMovedMs, ADD_TIMEOUT_MS)) {
     state = CHARGING;
     updateDisplay();
   }

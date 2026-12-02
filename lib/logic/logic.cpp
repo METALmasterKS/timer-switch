@@ -36,3 +36,7 @@ ButtonEvent buttonUpdate(ButtonState &b, bool down, uint32_t now) {
   }
   return BTN_NONE;
 }
+
+bool addTimedOut(const ButtonState &b, uint32_t now, uint32_t lastActivityMs, uint32_t timeoutMs) {
+  return !b.lastReading && !b.pressed && now - lastActivityMs >= timeoutMs;
+}

@@ -26,3 +26,6 @@ struct ButtonState {
 
 // Одно событие на нажатие: BTN_LONG через 1 с удержания, иначе BTN_SHORT при отпускании
 ButtonEvent buttonUpdate(ButtonState &b, bool down, uint32_t now);
+
+// Прошло timeoutMs с последнего действия, и кнопка не нажата и не отпускается
+bool addTimedOut(const ButtonState &b, uint32_t now, uint32_t lastActivityMs, uint32_t timeoutMs);
