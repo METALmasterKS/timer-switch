@@ -12,6 +12,9 @@ const uint8_t BTN_START  = 10;           // кнопка: D10 <-> GND
 const uint8_t POT_PIN    = A0;           // потенциометр: средний вывод -> A0, крайние -> 5V и GND
 const uint8_t LED_PIN    = LED_BUILTIN;  // горит, пока идёт зарядка
 
+// true — время растёт при повороте ручки к ножке на GND, false — к ножке на 5V
+const bool POT_REVERSED = true;
+
 // Большинство модулей реле включаются уровнем LOW; перемычка H/L в положении H — поставьте false
 const bool RELAY_ACTIVE_LOW = true;
 
@@ -76,7 +79,8 @@ uint8_t readPot(uint8_t count) {
     potCount = count;
     potIdx = 0xFF;
   }
-  uint8_t idx = potStep(analogRead(POT_PIN), count, potIdx);
+  uint16_t adc = analogRead(POT_PIN);
+  uint8_t idx = potStep(POT_REVERSED ? 1023 - adc : adc, count, potIdx);
   if (potIdx < count && idx != potIdx) potMovedMs = millis();
   potIdx = idx;
   return idx;
