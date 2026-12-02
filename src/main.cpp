@@ -1,80 +1,47 @@
 #include <Arduino.h>
-
-// Таймер зарядки электровелосипеда — версия с экраном, кнопками и пищалкой
-// из набора «Матрёшка Z» + модуль реле 5 В
-//
-// Управление:
-//   [-] / [+]        в ожидании: выбрать время зарядки (шаг 15 мин, от 15 мин до 6 ч)
-//                    во время зарядки: убавить / добавить 15 мин к оставшемуся времени
-//                    при удержании кнопки значение меняется само
-//   [СТАРТ/СТОП]     запустить зарядку / остановить досрочно
-//   После окончания любое нажатие возвращает в режим ожидания.
-//
-// Последнее выбранное время запоминается в EEPROM и не теряется при отключении питания.
-// После пропадания питания зарядка сама НЕ возобновляется — реле остаётся выключенным.
-
 #include <LiquidCrystal.h>
-#include <EEPROM.h>
+#include <logic.h>
+
+// Таймер зарядки электровелосипеда — управление и подключение описаны в README.md
 
 // ---------------- Подключение ----------------
-// Экран 16x2 (параллельный, HD44780):
-//   RS -> D12, E -> D11, D4 -> D5, D5 -> D4, D6 -> D3, D7 -> D2
-//   VSS, RW, K -> GND;  VDD -> 5V;  A (подсветка) -> 5V через резистор 220 Ом
-//   V0 (контраст) -> средний вывод потенциометра, крайние выводы -> 5V и GND
-const uint8_t LCD_RS = 12, LCD_E = 11, LCD_D4 = 5, LCD_D5 = 4, LCD_D6 = 3, LCD_D7 = 2;
-
-const uint8_t BUZZER_PIN = 6;   // пищалка: «+» -> D6, второй вывод -> GND
-const uint8_t RELAY_PIN  = 7;   // модуль реле: IN -> D7, VCC -> 5V, GND -> GND
-const uint8_t BTN_MINUS  = 8;   // кнопки: одна ножка к пину, другая к GND
-const uint8_t BTN_PLUS   = 9;
-const uint8_t BTN_START  = 10;
+const uint8_t LCD_RS = 12, LCD_E = 11, LCD_D4 = 5, LCD_D5 = 4, LCD_D6 = 3, LCD_D7 = 2;  // экран 16×2 (HD44780)
+const uint8_t BUZZER_PIN = 6;            // пищалка: «+» -> D6, второй вывод -> GND
+const uint8_t RELAY_PIN  = 7;            // модуль реле: IN -> D7, VCC -> 5V, GND -> GND
+const uint8_t BTN_START  = 10;           // кнопка: D10 <-> GND
+const uint8_t POT_PIN    = A0;           // потенциометр: средний вывод -> A0, крайние -> 5V и GND
 const uint8_t LED_PIN    = LED_BUILTIN;  // горит, пока идёт зарядка
 
-// Большинство модулей реле включаются уровнем LOW.
-// Если на модуле перемычка H/L стоит в положении H — поставьте false.
+// Большинство модулей реле включаются уровнем LOW; перемычка H/L в положении H — поставьте false
 const bool RELAY_ACTIVE_LOW = true;
 
 // ---------------- Настройки ----------------
-const uint16_t DEFAULT_MINUTES = 120;
-const uint16_t STEP_MINUTES    = 15;
-const uint16_t MIN_MINUTES     = 15;
-const uint16_t MAX_MINUTES     = 360;
+const uint16_t MIN_MINUTES  = 10;
+const uint16_t MAX_MINUTES  = 360;
+const uint16_t STEP_MINUTES = 10;
+const uint8_t  PRESET_STEPS = (MAX_MINUTES - MIN_MINUTES) / STEP_MINUTES + 1;  // положений ручки в ожидании
+const uint8_t  ADD_STEPS    = MAX_MINUTES / STEP_MINUTES + 1;                  // положений ручки при добавлении, от +0
 
-const unsigned long DEBOUNCE_MS     = 30;
-const unsigned long REPEAT_DELAY_MS = 600;  // через сколько удержания включается автоповтор
-const unsigned long REPEAT_RATE_MS  = 200;  // скорость автоповтора
-const unsigned long DISPLAY_MS      = 200;  // период обновления экрана
-
-const int     EEPROM_ADDR  = 0;
-const uint8_t EEPROM_MAGIC = 0xA5;
+const unsigned long MAX_MS         = (unsigned long)MAX_MINUTES * 60000UL;  // предел остатка после добавления
+const unsigned long ADD_TIMEOUT_MS = 10000;  // режим добавления закрывается, если ничего не делать
+const unsigned long DISPLAY_MS     = 200;    // период обновления экрана
 
 // ---------------- Состояние ----------------
 LiquidCrystal lcd(LCD_RS, LCD_E, LCD_D4, LCD_D5, LCD_D6, LCD_D7);
 
-enum State { IDLE, CHARGING, DONE };
+enum State { IDLE, CHARGING, ADDING, DONE };
 State state = IDLE;
 
-uint16_t presetMinutes = DEFAULT_MINUTES;
+ButtonState button = {};
 unsigned long startMs = 0;        // момент старта текущей зарядки
-unsigned long durationMs = 0;     // общая длительность (меняется кнопками +/-)
+unsigned long durationMs = 0;     // общая длительность (растёт при добавлении)
 unsigned long chargedMs = 0;      // сколько фактически заряжалось
 bool finishedByTimer = false;
 unsigned long lastDisplayMs = 0;
 
-struct Button {
-  uint8_t pin;
-  bool repeat;                    // разрешён ли автоповтор при удержании
-  bool lastReading;
-  bool stable;
-  unsigned long lastChangeMs;
-  unsigned long nextRepeatMs;
-};
-
-Button buttons[] = {
-  {BTN_MINUS, true,  HIGH, HIGH, 0, 0},
-  {BTN_PLUS,  true,  HIGH, HIGH, 0, 0},
-  {BTN_START, false, HIGH, HIGH, 0, 0},
-};
+uint8_t potIdx = 0xFF;            // текущий шаг ручки
+uint8_t potCount = 0;             // число шагов, для которого считан potIdx
+unsigned long potMovedMs = 0;     // последний поворот ручки или вход в режим добавления
 
 // ---------------- Вспомогательное ----------------
 void setRelay(bool on) {
@@ -103,46 +70,24 @@ unsigned long remainingMs() {
   return (e >= durationMs) ? 0 : durationMs - e;
 }
 
-// Возвращает true при нажатии (и при автоповторе, если он разрешён)
-bool pollButton(Button &b) {
-  unsigned long now = millis();
-  bool reading = digitalRead(b.pin);
-
-  if (reading != b.lastReading) {
-    b.lastReading = reading;
-    b.lastChangeMs = now;
+// Шаг ручки 0…count-1; при смене числа шагов гистерезис сбрасывается
+uint8_t readPot(uint8_t count) {
+  if (count != potCount) {
+    potCount = count;
+    potIdx = 0xFF;
   }
-  if (now - b.lastChangeMs < DEBOUNCE_MS) return false;
-
-  if (reading != b.stable) {
-    b.stable = reading;
-    if (b.stable == LOW) {
-      b.nextRepeatMs = now + REPEAT_DELAY_MS;
-      return true;
-    }
-    return false;
-  }
-
-  if (b.repeat && b.stable == LOW && (long)(now - b.nextRepeatMs) >= 0) {
-    b.nextRepeatMs = now + REPEAT_RATE_MS;
-    return true;
-  }
-  return false;
+  uint8_t idx = potStep(analogRead(POT_PIN), count, potIdx);
+  if (potIdx < count && idx != potIdx) potMovedMs = millis();
+  potIdx = idx;
+  return idx;
 }
 
-void loadPreset() {
-  if (EEPROM.read(EEPROM_ADDR) != EEPROM_MAGIC) return;
-  uint16_t m;
-  EEPROM.get(EEPROM_ADDR + 1, m);
-  if (m >= MIN_MINUTES && m <= MAX_MINUTES && m % STEP_MINUTES == 0) {
-    presetMinutes = m;
-  }
+uint16_t presetMinutes() {
+  return MIN_MINUTES + readPot(PRESET_STEPS) * STEP_MINUTES;
 }
 
-void savePreset() {
-  // update/put перезаписывают только изменившиеся байты — EEPROM не изнашивается зря
-  EEPROM.update(EEPROM_ADDR, EEPROM_MAGIC);
-  EEPROM.put(EEPROM_ADDR + 1, presetMinutes);
+unsigned long addMs() {
+  return (unsigned long)readPot(ADD_STEPS) * STEP_MINUTES * 60000UL;
 }
 
 // ---------------- Экран ----------------
@@ -164,11 +109,13 @@ void updateDisplay() {
   char t[12];
 
   switch (state) {
-    case IDLE:
+    case IDLE: {
+      uint16_t m = presetMinutes();
       printLine(0, "Ready");
-      snprintf(line, sizeof(line), "Time: %u:%02u", presetMinutes / 60, presetMinutes % 60);
+      snprintf(line, sizeof(line), "Time: %u:%02u", m / 60, m % 60);
       printLine(1, line);
       break;
+    }
 
     case CHARGING:
       printLine(0, "Charging...");
@@ -176,6 +123,17 @@ void updateDisplay() {
       snprintf(line, sizeof(line), "Left: %s", t);
       printLine(1, line);
       break;
+
+    case ADDING: {
+      unsigned long add = addMs();
+      uint16_t m = add / 60000UL;
+      snprintf(line, sizeof(line), "Add +%u:%02u", m / 60, m % 60);
+      printLine(0, line);
+      formatHMS(t, sizeof(t), cappedAdd(remainingMs(), add, MAX_MS));
+      snprintf(line, sizeof(line), "New %s", t);
+      printLine(1, line);
+      break;
+    }
 
     case DONE:
       printLine(0, finishedByTimer ? "Done!" : "Stopped");
@@ -190,10 +148,9 @@ void updateDisplay() {
 // ---------------- Логика ----------------
 void startCharging() {
   startMs = millis();
-  durationMs = (unsigned long)presetMinutes * 60000UL;
+  durationMs = (unsigned long)presetMinutes() * 60000UL;
   state = CHARGING;
   setRelay(true);
-  savePreset();
   updateDisplay();
   beepPattern(1, 1500, 120);
 }
@@ -209,17 +166,43 @@ void stopCharging(bool byTimer) {
   else         beepPattern(1, 800, 200);
 }
 
-void adjust(int direction) {
-  const unsigned long stepMs = (unsigned long)STEP_MINUTES * 60000UL;
-  const unsigned long maxMs  = (unsigned long)MAX_MINUTES * 60000UL;
+void enterAdding() {
+  state = ADDING;
+  readPot(ADD_STEPS);
+  potMovedMs = millis();
+  updateDisplay();
+  tone(BUZZER_PIN, 1800, 80);
+}
 
-  if (state == IDLE) {
-    if (direction > 0 && presetMinutes + STEP_MINUTES <= MAX_MINUTES) presetMinutes += STEP_MINUTES;
-    if (direction < 0 && presetMinutes >= MIN_MINUTES + STEP_MINUTES) presetMinutes -= STEP_MINUTES;
-  } else if (state == CHARGING) {
-    unsigned long rem = remainingMs();
-    if (direction > 0 && rem + stepMs <= maxMs) durationMs += stepMs;
-    if (direction < 0 && rem > stepMs)          durationMs -= stepMs;
+// Реакция на кнопку: короткое нажатие и удержание
+void onButton(ButtonEvent ev) {
+  switch (state) {
+    case IDLE:
+      click();
+      startCharging();
+      break;
+
+    case CHARGING:
+      if (ev == BTN_LONG) {
+        enterAdding();
+      } else {
+        click();
+        stopCharging(false);
+      }
+      break;
+
+    case ADDING:
+      click();
+      durationMs = elapsedMs() + cappedAdd(remainingMs(), addMs(), MAX_MS);
+      state = CHARGING;
+      updateDisplay();
+      break;
+
+    case DONE:
+      click();
+      state = IDLE;                       // после окончания любое нажатие — назад в ожидание
+      updateDisplay();
+      break;
   }
 }
 
@@ -229,37 +212,26 @@ void setup() {
   pinMode(RELAY_PIN, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
   pinMode(BUZZER_PIN, OUTPUT);
-  for (Button &b : buttons) pinMode(b.pin, INPUT_PULLUP);
+  pinMode(BTN_START, INPUT_PULLUP);
   setRelay(false);
 
-  loadPreset();
   lcd.begin(16, 2);
   updateDisplay();
 }
 
 void loop() {
-  bool minus = pollButton(buttons[0]);
-  bool plus  = pollButton(buttons[1]);
-  bool start = pollButton(buttons[2]);
+  ButtonEvent ev = buttonUpdate(button, digitalRead(BTN_START) == LOW, millis());
+  if (ev != BTN_NONE) onButton(ev);
 
-  if (minus || plus || start) {
-    click();
-    if (state == DONE) {
-      state = IDLE;                       // после окончания любое нажатие — назад в ожидание
-      updateDisplay();
-    } else {
-      if (minus) adjust(-1);
-      if (plus)  adjust(+1);
-      if (start) {
-        if (state == IDLE) startCharging();
-        else               stopCharging(false);
-      }
-      if (state != DONE) updateDisplay();
-    }
+  if (state == ADDING) readPot(ADD_STEPS);   // засечь поворот ручки для таймаута
+
+  if ((state == CHARGING || state == ADDING) && remainingMs() == 0) {
+    stopCharging(true);
   }
 
-  if (state == CHARGING && remainingMs() == 0) {
-    stopCharging(true);
+  if (state == ADDING && millis() - potMovedMs >= ADD_TIMEOUT_MS) {
+    state = CHARGING;
+    updateDisplay();
   }
 
   if (millis() - lastDisplayMs >= DISPLAY_MS) {
