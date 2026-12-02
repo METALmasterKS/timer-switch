@@ -13,6 +13,10 @@ uint32_t cappedAdd(uint32_t a, uint32_t b, uint32_t cap) {
   return (b >= cap - a) ? cap : a + b;
 }
 
+ButtonState buttonInit(bool down, uint32_t now) {
+  return {down, down, down, now, now};  // longFired = down: удержание и отпускание уже «использованы»
+}
+
 ButtonEvent buttonUpdate(ButtonState &b, bool down, uint32_t now) {
   if (down != b.lastReading) {
     b.lastReading = down;

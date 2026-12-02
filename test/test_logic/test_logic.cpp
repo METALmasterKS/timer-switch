@@ -94,8 +94,28 @@ void test_add_timeout_waits_for_button() {
   TEST_ASSERT_FALSE(addTimedOut(b, 10110, 0, 10000));
 }
 
+// Кнопка, нажатая при включении, молчит до отпускания, следующее нажатие работает
+void test_button_held_at_boot_is_ignored() {
+  ButtonState b = buttonInit(true, 0);
+  TEST_ASSERT_EQUAL_UINT8(0, feed(b, true, 0, 3000).count);
+  TEST_ASSERT_EQUAL_UINT8(0, feed(b, false, 3000, 3100).count);
+  feed(b, true, 3100, 3300);
+  Fed f = feed(b, false, 3300, 3400);
+  TEST_ASSERT_EQUAL_UINT8(1, f.count);
+  TEST_ASSERT_EQUAL(BTN_SHORT, f.last);
+}
+
+// Отпущенная при включении кнопка работает как обычно
+void test_button_released_at_boot_works() {
+  ButtonState b = buttonInit(false, 0);
+  feed(b, true, 100, 300);
+  TEST_ASSERT_EQUAL(BTN_SHORT, feed(b, false, 300, 400).last);
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_button_held_at_boot_is_ignored);
+  RUN_TEST(test_button_released_at_boot_works);
   RUN_TEST(test_add_timeout_waits_for_button);
   RUN_TEST(test_pot_step_extremes);
   RUN_TEST(test_pot_step_hysteresis);

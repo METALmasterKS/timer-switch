@@ -217,6 +217,7 @@ void setup() {
   pinMode(LED_PIN, OUTPUT);
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(BTN_START, INPUT_PULLUP);
+  button = buttonInit(digitalRead(BTN_START) == LOW, millis());  // залипшая кнопка не запустит зарядку
   setRelay(false);
 
   lcd.begin(16, 2);

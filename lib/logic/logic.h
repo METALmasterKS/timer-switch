@@ -24,6 +24,9 @@ struct ButtonState {
   uint32_t pressedAtMs;   // когда нажатие устоялось
 };
 
+// Начальное состояние; кнопка, нажатая при включении, не даёт событий до отпускания
+ButtonState buttonInit(bool down, uint32_t now);
+
 // Одно событие на нажатие: BTN_LONG через 1 с удержания, иначе BTN_SHORT при отпускании
 ButtonEvent buttonUpdate(ButtonState &b, bool down, uint32_t now);
 
