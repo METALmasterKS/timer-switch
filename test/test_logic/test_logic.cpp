@@ -112,8 +112,30 @@ void test_button_released_at_boot_works() {
   TEST_ASSERT_EQUAL(BTN_SHORT, feed(b, false, 300, 400).last);
 }
 
+// Нажатие запускает и открывает меню добавления, удержание останавливает
+void test_button_actions() {
+  TEST_ASSERT_EQUAL(ACT_START,     buttonAction(IDLE, BTN_SHORT));
+  TEST_ASSERT_EQUAL(ACT_START,     buttonAction(IDLE, BTN_LONG));
+  TEST_ASSERT_EQUAL(ACT_ENTER_ADD, buttonAction(CHARGING, BTN_SHORT));
+  TEST_ASSERT_EQUAL(ACT_STOP,      buttonAction(CHARGING, BTN_LONG));
+  TEST_ASSERT_EQUAL(ACT_APPLY_ADD, buttonAction(ADDING, BTN_SHORT));
+  TEST_ASSERT_EQUAL(ACT_STOP,      buttonAction(ADDING, BTN_LONG));
+  TEST_ASSERT_EQUAL(ACT_TO_IDLE,   buttonAction(DONE, BTN_SHORT));
+  TEST_ASSERT_EQUAL(ACT_TO_IDLE,   buttonAction(DONE, BTN_LONG));
+}
+
+// Без события ничего не происходит
+void test_no_event_no_action() {
+  TEST_ASSERT_EQUAL(ACT_NONE, buttonAction(IDLE, BTN_NONE));
+  TEST_ASSERT_EQUAL(ACT_NONE, buttonAction(CHARGING, BTN_NONE));
+  TEST_ASSERT_EQUAL(ACT_NONE, buttonAction(ADDING, BTN_NONE));
+  TEST_ASSERT_EQUAL(ACT_NONE, buttonAction(DONE, BTN_NONE));
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_button_actions);
+  RUN_TEST(test_no_event_no_action);
   RUN_TEST(test_button_held_at_boot_is_ignored);
   RUN_TEST(test_button_released_at_boot_works);
   RUN_TEST(test_add_timeout_waits_for_button);

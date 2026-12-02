@@ -30,5 +30,11 @@ ButtonState buttonInit(bool down, uint32_t now);
 // Одно событие на нажатие: BTN_LONG через 1 с удержания, иначе BTN_SHORT при отпускании
 ButtonEvent buttonUpdate(ButtonState &b, bool down, uint32_t now);
 
+enum State : uint8_t { IDLE, CHARGING, ADDING, DONE };
+enum Action : uint8_t { ACT_NONE, ACT_START, ACT_STOP, ACT_ENTER_ADD, ACT_APPLY_ADD, ACT_TO_IDLE };
+
+// Что делать по событию кнопки: нажатие запускает и открывает меню добавления, удержание останавливает
+Action buttonAction(State s, ButtonEvent e);
+
 // Прошло timeoutMs с последнего действия, и кнопка не нажата и не отпускается
 bool addTimedOut(const ButtonState &b, uint32_t now, uint32_t lastActivityMs, uint32_t timeoutMs);

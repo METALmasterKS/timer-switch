@@ -32,7 +32,6 @@ const unsigned long DISPLAY_MS     = 200;    // период обновлени�
 // ---------------- Состояние ----------------
 LiquidCrystal lcd(LCD_RS, LCD_E, LCD_D4, LCD_D5, LCD_D6, LCD_D7);
 
-enum State { IDLE, CHARGING, ADDING, DONE };
 State state = IDLE;
 
 ButtonState button = {};
@@ -178,34 +177,37 @@ void enterAdding() {
   tone(BUZZER_PIN, 1800, 80);
 }
 
-// Реакция на кнопку: короткое нажатие и удержание
+// Реакция на кнопку по таблице buttonAction
 void onButton(ButtonEvent ev) {
-  switch (state) {
-    case IDLE:
+  switch (buttonAction(state, ev)) {
+    case ACT_START:
       click();
       startCharging();
       break;
 
-    case CHARGING:
-      if (ev == BTN_LONG) {
-        enterAdding();
-      } else {
-        click();
-        stopCharging(false);
-      }
+    case ACT_STOP:
+      click();
+      stopCharging(false);
       break;
 
-    case ADDING:
+    case ACT_ENTER_ADD:
+      enterAdding();
+      break;
+
+    case ACT_APPLY_ADD:
       click();
       durationMs = elapsedMs() + cappedAdd(remainingMs(), addMs(), MAX_MS);
       state = CHARGING;
       updateDisplay();
       break;
 
-    case DONE:
+    case ACT_TO_IDLE:
       click();
-      state = IDLE;                       // после окончания любое нажатие — назад в ожидание
+      state = IDLE;
       updateDisplay();
+      break;
+
+    case ACT_NONE:
       break;
   }
 }

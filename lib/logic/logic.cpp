@@ -41,6 +41,17 @@ ButtonEvent buttonUpdate(ButtonState &b, bool down, uint32_t now) {
   return BTN_NONE;
 }
 
+Action buttonAction(State s, ButtonEvent e) {
+  if (e == BTN_NONE) return ACT_NONE;
+  switch (s) {
+    case IDLE:     return ACT_START;
+    case CHARGING: return e == BTN_LONG ? ACT_STOP : ACT_ENTER_ADD;
+    case ADDING:   return e == BTN_LONG ? ACT_STOP : ACT_APPLY_ADD;
+    case DONE:     return ACT_TO_IDLE;
+  }
+  return ACT_NONE;
+}
+
 bool addTimedOut(const ButtonState &b, uint32_t now, uint32_t lastActivityMs, uint32_t timeoutMs) {
   return !b.lastReading && !b.pressed && now - lastActivityMs >= timeoutMs;
 }
