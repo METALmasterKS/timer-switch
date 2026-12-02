@@ -28,10 +28,69 @@ void test_capped_add() {
   TEST_ASSERT_EQUAL_UINT32(0,        cappedAdd(0, 0, 21600000));
 }
 
+// Итог прогона кнопки: последнее событие, его время и число событий
+struct Fed {
+  ButtonEvent last;
+  uint32_t at;
+  uint8_t count;
+};
+
+// Подаёт одно состояние кнопки каждую мс на [from, to), переживает переполнение
+Fed feed(ButtonState &b, bool down, uint32_t from, uint32_t to) {
+  Fed f = {BTN_NONE, 0, 0};
+  for (uint32_t t = from; t != to; t++) {
+    ButtonEvent e = buttonUpdate(b, down, t);
+    if (e != BTN_NONE) f = {e, t, (uint8_t)(f.count + 1)};
+  }
+  return f;
+}
+
+// Короткое нажатие срабатывает при устоявшемся отпускании
+void test_short_press() {
+  ButtonState b = {};
+  TEST_ASSERT_EQUAL_UINT8(0, feed(b, true, 100, 400).count);
+  Fed f = feed(b, false, 400, 500);
+  TEST_ASSERT_EQUAL_UINT8(1, f.count);
+  TEST_ASSERT_EQUAL(BTN_SHORT, f.last);
+  TEST_ASSERT_EQUAL_UINT32(430, f.at);
+}
+
+// Удержание срабатывает через 1 с после устоявшегося нажатия, отпускание после него молчит
+void test_long_press() {
+  ButtonState b = {};
+  Fed f = feed(b, true, 100, 1500);
+  TEST_ASSERT_EQUAL_UINT8(1, f.count);
+  TEST_ASSERT_EQUAL(BTN_LONG, f.last);
+  TEST_ASSERT_EQUAL_UINT32(1130, f.at);
+  TEST_ASSERT_EQUAL_UINT8(0, feed(b, false, 1500, 1600).count);
+}
+
+// Дребезг короче 30 мс не даёт событий
+void test_bounce_ignored() {
+  ButtonState b = {};
+  uint8_t count = 0;
+  for (uint32_t t = 100; t < 200; t += 5) count += feed(b, (t / 5) % 2 == 0, t, t + 5).count;
+  TEST_ASSERT_EQUAL_UINT8(0, count);
+  TEST_ASSERT_EQUAL_UINT8(0, feed(b, false, 200, 300).count);
+}
+
+// Удержание срабатывает и при переполнении millis()
+void test_long_across_millis_overflow() {
+  ButtonState b = {};
+  const uint32_t start = 0xFFFFFF00;
+  Fed f = feed(b, true, start, start + 1200);
+  TEST_ASSERT_EQUAL_UINT8(1, f.count);
+  TEST_ASSERT_EQUAL(BTN_LONG, f.last);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pot_step_extremes);
   RUN_TEST(test_pot_step_hysteresis);
   RUN_TEST(test_capped_add);
+  RUN_TEST(test_short_press);
+  RUN_TEST(test_long_press);
+  RUN_TEST(test_bounce_ignored);
+  RUN_TEST(test_long_across_millis_overflow);
   return UNITY_END();
 }

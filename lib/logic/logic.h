@@ -9,3 +9,20 @@ uint8_t potStep(uint16_t adc, uint8_t count, uint8_t current);
 
 // min(a + b, cap) без переполнения, при a <= cap
 uint32_t cappedAdd(uint32_t a, uint32_t b, uint32_t cap);
+
+const uint32_t DEBOUNCE_MS   = 30;    // антидребезг
+const uint32_t LONG_PRESS_MS = 1000;  // удержание
+
+enum ButtonEvent : uint8_t { BTN_NONE, BTN_SHORT, BTN_LONG };
+
+// Состояние кнопки; {} — отпущена
+struct ButtonState {
+  bool lastReading;       // сырое чтение, true — нажата
+  bool pressed;           // устоявшееся состояние
+  bool longFired;         // удержание уже сработало в этом нажатии
+  uint32_t lastChangeMs;  // когда менялось сырое чтение
+  uint32_t pressedAtMs;   // когда нажатие устоялось
+};
+
+// Одно событие на нажатие: BTN_LONG через 1 с удержания, иначе BTN_SHORT при отпускании
+ButtonEvent buttonUpdate(ButtonState &b, bool down, uint32_t now);

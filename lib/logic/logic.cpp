@@ -12,3 +12,27 @@ uint8_t potStep(uint16_t adc, uint8_t count, uint8_t current) {
 uint32_t cappedAdd(uint32_t a, uint32_t b, uint32_t cap) {
   return (b >= cap - a) ? cap : a + b;
 }
+
+ButtonEvent buttonUpdate(ButtonState &b, bool down, uint32_t now) {
+  if (down != b.lastReading) {
+    b.lastReading = down;
+    b.lastChangeMs = now;
+  }
+  if (now - b.lastChangeMs < DEBOUNCE_MS) return BTN_NONE;
+
+  if (down != b.pressed) {
+    b.pressed = down;
+    if (down) {
+      b.pressedAtMs = now;
+      b.longFired = false;
+      return BTN_NONE;
+    }
+    return b.longFired ? BTN_NONE : BTN_SHORT;
+  }
+
+  if (b.pressed && !b.longFired && now - b.pressedAtMs >= LONG_PRESS_MS) {
+    b.longFired = true;
+    return BTN_LONG;
+  }
+  return BTN_NONE;
+}
